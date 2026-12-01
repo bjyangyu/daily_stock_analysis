@@ -1,5 +1,6 @@
 import type { UiLanguage } from '../i18n/uiText';
 import { resolveActiveUiLanguage } from './format';
+import { isCaseSensitiveVSuffixCode } from './stockCode';
 
 interface ValidationResult {
   valid: boolean;
@@ -20,6 +21,8 @@ const STOCK_CODE_PATTERNS = [
   /^\d{4,6}\.(TW|TWO)$/, // Taiwan Yahoo suffix format, for example 2330.TW or 6488.TWO
   /^\d{6}\.(KS|KQ)$/, // Korea Yahoo suffix format, for example 005930.KS or 247540.KQ
   /^[A-Z0-9]{1,6}\.AX$/, // Australia ASX suffix format, for example BHP.AX or A2M.AX
+  /^[A-Z]{1,6}\.TO$/, // Canada TSX Yahoo suffix format, for example SHOP.TO (Issue #2420)
+  /^[A-Z]{1,6}\.V$/, // Canada TSXV Yahoo suffix format, for example SHOP.V — case-sensitive identity, see isCaseSensitiveVSuffixCode
   /^[A-Z]{1,5}(?:\.(?:US|[A-Z]))?$/, // Common US ticker format
   /^[A-Z]{1,5}-[A-Z]{1,2}$/, // Yahoo class-share and preferred-share symbols
   /^CSI\d{6}$/, // Registered CSI index canonical (e.g. csi930955)
@@ -35,10 +38,18 @@ export const looksLikeStockCode = (value: string): boolean => {
 };
 
 /**
- * Validate common A-share, HK, US, JP, KR, TW, and AU stock code formats.
+ * Validate common A-share, HK, US, JP, KR, TW, AU, and CA stock code formats.
+ *
+ * OR-COM-bfe7c5f7 (PR #2493 review #2): for the ``.V``/``.v`` suffix family
+ * the case IS the market identity — uppercase ``.V`` is TSXV (Canada),
+ * lowercase ``.v`` is the legacy US single-letter class share — so the
+ * validated result keeps the ORIGINAL casing and the backend parser/routing
+ * layers see the same identity the user typed. Every other form keeps the
+ * existing uppercase normalization.
  */
 export const validateStockCode = (value: string, language?: UiLanguage): ValidationResult => {
-  const normalized = value.trim().toUpperCase();
+  const trimmed = value.trim();
+  const normalized = trimmed.toUpperCase();
   const isEnglish = resolveActiveUiLanguage(language) === 'en';
 
   if (!normalized) {
@@ -54,7 +65,7 @@ export const validateStockCode = (value: string, language?: UiLanguage): Validat
   return {
     valid,
     message: valid ? undefined : (isEnglish ? 'Invalid stock code format' : '股票代码格式不正确'),
-    normalized,
+    normalized: valid && isCaseSensitiveVSuffixCode(trimmed) ? trimmed : normalized,
   };
 };
 

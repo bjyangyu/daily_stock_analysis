@@ -32,6 +32,7 @@ from api.v1.schemas.history import WatchlistRequest, WatchlistResponse
 from api.v1.schemas.common import ErrorResponse
 from data_provider.us_index_mapping import normalize_us_hyphen_symbol
 from src.services.market_symbol_utils import is_suffix_market_symbol
+from data_provider.base import normalize_stock_code
 from src.services.image_stock_extractor import (
     ALLOWED_MIME,
     MAX_SIZE_BYTES,
@@ -68,10 +69,16 @@ _STOCK_CODE_RE = re.compile(
     r"|\d{4,5}\.T"                            # Japan Yahoo suffix format
     r"|\d{6}\.(?:KS|KQ)"                     # Korea Yahoo suffix format
     r"|\d{4,6}\.(?:TW|TWO)"                  # Taiwan Yahoo suffix format
+    r"|[A-Z]{1,6}\.TO"                        # Canada TSX Yahoo suffix format (SHOP.TO)
+    r"|[A-Z]{1,6}\.V"                         # Canada TSXV Yahoo suffix format (SHOP.V)
     r"|[A-Z]{1,5}(?:\.(?:US|[A-Z]))?"         # US ticker
     r")$",
     re.IGNORECASE,
 )
+
+# Case-sensitive .V/.v suffix family (OR-COM-bfe7c5f7): uppercase .V is TSXV,
+# lowercase .v is the legacy US class share — the case is the identity.
+_V_SUFFIX_FAMILY_RE = re.compile(r"^[A-Za-z]{1,6}\.[Vv]$")
 
 
 def _validate_stock_code(code: str, *, allow_watchlist_aliases: bool = False) -> str:
@@ -106,6 +113,25 @@ def _validate_stock_code(code: str, *, allow_watchlist_aliases: bool = False) ->
             "message": f"'{stripped}' 不是合法的股票代码格式",
         },
     )
+
+
+def _watchlist_match_key(code: str) -> str:
+    """Return the equivalence key used for watchlist add/remove matching.
+
+    OR-COM-bfe7c5f7 (PR #2493 review #2): the ``.V``/``.v`` suffix family is
+    case-sensitive — uppercase ``.V`` is TSXV (Canada, e.g. ``SHOP.V``) while
+    lowercase ``.v`` is the legacy US single-letter class share (e.g.
+    ``shop.v``). Folding the case would merge the two identities, block
+    coexistence in STOCK_LIST, and make removing one delete the other, so
+    this family keeps the normalized (case-preserved) form as its key.
+    Every other code keeps the existing uppercase-key behavior.
+    """
+    normalized = normalize_stock_code(code.strip())
+    if re.fullmatch(r"\d{5}", normalized):
+        return f"HK{normalized}"
+    if _V_SUFFIX_FAMILY_RE.match(normalized):
+        return normalized
+    return normalized.upper()
 
 
 @router.post(

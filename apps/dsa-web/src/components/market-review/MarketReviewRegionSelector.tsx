@@ -36,6 +36,7 @@ export const MarketReviewRegionSelector: React.FC<MarketReviewRegionSelectorProp
     kr: t('home.marketRegionKr'),
     tw: t('home.marketRegionTw'),
     au: t('home.marketRegionAu'),
+    ca: t('home.marketRegionCa'),
   };
 
   const formatRegions = (regions: MarketReviewRegion[]) => (
